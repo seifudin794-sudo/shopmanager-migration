@@ -1,0 +1,1288 @@
+================================================================================
+                        MISSANPRO — COMPLETE PROJECT DOCUMENTATION
+                           Everything About Your SaaS Application
+================================================================================
+
+TABLE OF CONTENTS
+-----------------
+  1. Project Overview
+  2. Technology Stack
+  3. How the App Works (End to End)
+  4. User Roles & Authentication
+  5. Multi-Shop Architecture
+  6. Permission System (RBAC)
+  7. Database Schema (All 31 Tables)
+  8. API Routes (All 81 Endpoints)
+  9. Frontend Pages & Components
+  10. Reports System — How It Works
+  11. Account Balance System (Cash, M-Pesa, Bank)
+  12. Credit & Cash Credit System
+  13. Stock & Inventory System
+  14. Payment System
+  15. Backup & Restore System
+  16. Recovery Bin (Soft Delete)
+  17. Receipt Generation
+  18. Export Features (Excel, PDF)
+  19. Reminders System
+  20. Owner Portal Features
+  21. Shop User Portal Features
+  22. Security Features
+  23. Caching & Performance
+  24. Deployment (Production & PHP Version)
+  25. File Structure
+
+================================================================================
+1. PROJECT OVERVIEW
+================================================================================
+
+Missanpro is a multi-tenant SaaS business management system designed for shop
+owners in Kenya and East Africa. It manages multiple shops from a single
+owner dashboard, tracks sales, inventory, expenses, credits, suppliers, and
+generates comprehensive reports.
+
+BRAND NAME: Missanpro
+APP NAME IN CODE: Originally "Shop Manager" / "my-shop-manager"
+DATABASE NAME: shop_manager
+DEFAULT CURRENCY: KSh (Kenyan Shilling)
+
+The system has TWO main interfaces:
+  1. OWNER PORTAL — System administrators who manage shops, users, and the
+     entire platform. Accessed via /owners route.
+  2. SHOP PORTAL — Shop staff (admins, superadmins, subadmins) who run
+     daily operations: sales, stock, expenses, etc.
+
+================================================================================
+2. TECHNOLOGY STACK
+================================================================================
+
+FRONTEND (Client-Side):
+  - Next.js 16 (App Router) with React 19
+  - TypeScript 5 (strict mode)
+  - Tailwind CSS 4
+  - shadcn/ui component library (49 UI components)
+  - Lucide React icons
+  - Zustand 5 (state management)
+  - Recharts (charts and graphs)
+  - jsPDF + jspdf-autotable (PDF generation)
+  - xlsx / SheetJS (Excel export)
+  - Sonner (toast notifications)
+
+BACKEND (Server-Side):
+  - Next.js API Routes (TypeScript)
+  - Prisma ORM 6 (PostgreSQL)
+  - jose library (JWT tokens, Edge Runtime compatible)
+  - bcryptjs (password hashing)
+  - Zod (request validation)
+
+FONTS:
+  - DM Sans (headings)
+  - Inter (body text)
+  - Geist / Geist Mono (fallback/code)
+
+DESIGN SYSTEM:
+  - Owner Panel: Sky blue (#86D7F0 / #0e4d6e)
+  - Shop Panel: Dark navy (#1e293b) with red accent (#e94560)
+  - Login: Warm terracotta (#E07A5F / #D4A574)
+
+================================================================================
+3. HOW THE APP WORKS (END TO END)
+================================================================================
+
+STEP 1: FIRST-TIME SETUP
+  - When the app loads, it calls GET /api/setup to check if any users exist
+  - If zero users exist, the SetupPage is shown
+  - The first user creates an OWNER account (username, password, full name)
+  - Server creates the owner + 5 default subscription plans
+  - Owner is logged in automatically
+
+STEP 2: OWNER REGISTERS SHOPS
+  - Owner goes to "Register Shop" page
+  - 5-step wizard: Shop Info → Location → Subscription → Modules → Super Admin
+  - Owner picks a subscription plan (1 month, 3 months, 6 months, 1 year)
+  - Owner selects which modules to enable (sales, stock, expenses, etc.)
+  - Owner creates a superadmin user for that shop (username, password)
+  - Shop is created with status "active"
+
+STEP 3: SHOP USERS LOG IN
+  - Shop users visit the app URL
+  - They see a branded login page (with shop banner image if uploaded)
+  - They enter username and password
+  - Server verifies credentials, creates JWT token, sets httpOnly cookie
+  - User is redirected to the shop dashboard
+
+STEP 4: DAILY OPERATIONS
+  - Cash Sale: Select items from stock, add to cart, pick payment method,
+    confirm sale, get receipt
+  - Stock Management: Add new products, edit prices/quantities, track expiry
+  - Expenses: Record daily/monthly/yearly expenses with payment source
+  - Credit Sales: Sell items on credit, track payments, deadlines
+  - Cash Credits: Record cash loans, track deductions from sales
+  - Suppliers: Track stock purchases, supplier balances, payments
+  - Reports: Generate sales, expense, stock, credit, supplier, net profit reports
+
+STEP 5: REPORTING
+  - Reports can be generated for any date range
+  - Available as on-screen tables, PDF downloads, or Excel exports
+  - A "Generate Full Report" feature combines all reports into one PDF
+  - Reports can be password-protected (encrypted PDF)
+
+================================================================================
+4. USER ROLES & AUTHENTICATION
+================================================================================
+
+ROLES (4 types):
+  1. OWNER (full) — System administrator. Access to ALL shops, all features,
+     can create other owners, manage subscriptions, view system status.
+  2. OWNER (sub) — Limited owner. Can only access shops explicitly assigned
+     to them. Cannot manage other owners.
+  3. SUPERADMIN — Shop-level administrator. Full access within assigned shop.
+     Can manage subadmins, all shop operations.
+  4. ADMIN — Standard shop user. Can create sales and view reports, but
+     cannot manage other users or shop settings.
+  5. SUBADMIN — Limited shop user. Can only create sales and item credits,
+     view daily summary only.
+
+AUTHENTICATION FLOW:
+  1. User submits username + password to POST /api/auth/login
+  2. Server normalizes username to lowercase
+  3. Rate limiting: 5 attempts per 15 minutes (10 for owners/admins)
+  4. Server verifies password with bcrypt (12 rounds)
+  5. Server checks if user is suspended
+  6. Server creates JWT token using jose library (HS256 algorithm, 24h expiry)
+  7. JWT payload: { jti, id, username, role, shopId, ownerType }
+  8. Token is set as httpOnly cookie named "sm_auth" (Secure in production, SameSite=Lax)
+  9. Server creates LoginAttempt record and ActivityLog entry
+
+LOGOUT FLOW:
+  1. POST /api/auth/logout
+  2. Server creates TokenRevocation entry with the token's issued-at time
+  3. This invalidates only that specific token
+  4. Cookie is cleared
+
+TOKEN VERIFICATION (on every API request):
+  1. Extract JWT from "sm_auth" cookie (fallback: Authorization header)
+  2. Check in-memory cache (2-minute TTL)
+  3. Verify JWT signature and expiry
+  4. Check TokenRevocation table:
+     - Global revocation (iat=0): Invalidates ALL tokens before a security event
+     - Specific revocation: Invalidates a single token (logout)
+  5. Look up user in database
+  6. Check if user is suspended
+  7. Return user object (or null if any check fails)
+
+PASSWORD CHANGE:
+  - Verifies current password
+  - Updates password hash
+  - Creates global TokenRevocation (iat=0) — logs out ALL devices
+  - All cached auth data is invalidated
+
+================================================================================
+5. MULTI-SHOP ARCHITECTURE
+================================================================================
+
+Each shop is completely isolated by shopId on every database query.
+
+SHOP TABLE (central hub with 22 relations):
+  - Basic info: name, country, city, location, subLocation, category, phone, email
+  - Business settings: currency (default KSh), lowStockThreshold
+  - Receipt settings: receiptHeader, receiptFooter, receiptMessage, receiptFormat
+    (58mm or 80mm), showPhoneOnReceipt, showEmailOnReceipt
+  - Branding: logoUrl, loginBannerImage
+  - Subscription: planId, subscriptionStart, subscriptionEnd, subscriptionGraceEnd,
+    customPrice, status (active/expiring/grace/suspended)
+
+SHOP MODULES (per-shop feature toggling):
+  Each shop can enable/disable these 10 modules:
+  - sales, stock, item_credit, cash_credit, suppliers, expenses, reports, admin,
+    shop_settings, admin_settings
+  Modules control what features appear in the sidebar and what APIs are accessible.
+
+USER-SHOP MAPPING:
+  - User.shopId = primary shop (one shop)
+  - ShopUser table = many-to-many (user can access multiple shops)
+  - Full owners: access ALL shops automatically
+  - Sub-owners: only shops linked via ShopUser table
+  - Shop users: access via User.shopId + ShopUser links
+  - Shop access is cached for 60 seconds
+
+SHOP SWITCHING:
+  - Users with multiple shops see a shop switcher dropdown
+  - Selected shop persisted in localStorage as "sm_currentShopId"
+  - Switching dispatches "shop-refresh" CustomEvent for all components to reload
+
+================================================================================
+6. PERMISSION SYSTEM (RBAC)
+================================================================================
+
+55+ GRANULAR PERMISSIONS across 9 categories:
+
+  SALES (9 permissions):
+    create_sale, edit_sale, delete_sale, view_all_sales,
+    edit_others_sales, delete_others_sales, view_sales_report,
+    view_payment_summary, correct_payment_summary
+
+  STOCK (6 permissions):
+    add_product, edit_product, delete_product, receive_stock,
+    view_stock_report, view_stock_history
+
+  ITEM CREDIT (5 permissions):
+    create_credit_sale, edit_item_credit, delete_item_credit,
+    record_credit_payment, view_item_credit_balances
+
+  CASH CREDIT (5 permissions):
+    create_cash_credit, edit_cash_credit, delete_cash_credit,
+    record_cash_credit_payment, view_cash_credit_balances
+
+  SUPPLIERS (5 permissions):
+    add_supplier, edit_supplier, delete_supplier,
+    record_supplier_payment, view_supplier_balances
+
+  EXPENSES (6 permissions):
+    add_expense, edit_expense, delete_expense, edit_others_expenses,
+    view_expense_report, manage_usual_expenses
+
+  REPORTS (7 permissions):
+    view_sales_report, view_expense_report, view_stock_report,
+    view_credit_report, view_supplier_report, view_payment_history,
+    view_net_profit_report
+
+  ADMIN (3 permissions):
+    backup_database, view_activity_log, view_daily_summary
+
+  SHOP SETTINGS (5 permissions):
+    edit_shop_details, manage_accounts, manage_login_banner,
+    account_settings, manage_receipts
+
+HOW PERMISSIONS WORK:
+  - Stored as JSON string in User.permissions field: {"create_sale": 1, "edit_sale": 0, ...}
+  - Value 1 = granted, 0 = denied
+  - Owners and superadmins bypass ALL permission checks
+  - Admins get a default set (full sales/stock/expense, no user management)
+  - Subadmins get minimal defaults (create sales and item credits only)
+  - Permissions are further filtered by enabled shop modules
+    (e.g., if "item_credit" module is disabled, all credit permissions are hidden)
+
+PERMISSION CHECKING:
+  Frontend: store.hasPermission('create_sale') — hides/shows UI elements
+  Backend: hasPermission(user, 'create_sale') — blocks unauthorized API calls
+
+================================================================================
+7. DATABASE SCHEMA (ALL 31 TABLES)
+================================================================================
+
+CORE TABLES:
+  1. SubscriptionPlan — id, name, durationDays, price, createdAt, updatedAt
+     (5 plans: 1mo/500, 3mo/1200, 4mo/1500, 6mo/2000, 1yr/3500 KSh)
+
+  2. Shop — Central table with 35+ fields (see section 5)
+     Relations to 22 other tables
+
+  3. User — id, username, passwordHash, fullName, email, phone, role, ownerType,
+     permissions (JSON), shopId, suspended, profilePhoto, lastLoginAt
+     Roles: owner, superadmin, admin, subadmin
+
+  4. ShopUser — id, userId, shopId (many-to-many link)
+     Unique constraint on [userId, shopId]
+
+SHOP DATA TABLES:
+  5. Stock — id, shopId, name, buyingPrice, sellingPrice, quantity, threshold,
+     expiryDate, expiryReminder, expiryReminderDate
+     Indexed on [shopId] and [shopId, name]
+
+  6. Sale — id, shopId, stockId (nullable for custom items), itemName, quantity,
+     unitPrice, totalPrice, paymentMode (cash/mpesa/bank), soldBy, soldByName,
+     date, receiptNo
+     Indexed on [shopId], [shopId, date], [receiptNo]
+
+  7. SaleEditHistory — id, saleId, editedBy, editedByName, previousQty, newQty,
+     previousTotalPrice, newTotalPrice, previousPaymentMode, newPaymentMode, date
+
+  8. CreditSale — id, shopId, creditorName, creditorPhone, itemSource (stock/custom/
+     extra_charge), stockId, itemName, quantity, total, eachUnit, extraCharges (JSON),
+     deposit, depositPaymentMode, deadline, receiptNo, status (unpaid/partial/paid),
+     balance, recordedBy, recordedByName
+
+  9. CreditSaleEditHistory — saleId, previousValues/newValues/changes (JSON), editor
+
+  10. CreditPayment — id, shopId, creditSaleId, amount, paymentMode, recordedBy, date
+
+  11. CashCredit — id, shopId, creditorName, creditorPhone, amount,
+      cashDisbursements (JSON), authorizedBy, reason, deadline, deductFromSales,
+      receiptNo, status, balance, recordedBy, recordedByName
+
+  12. CashCreditEditHistory — cashCreditId, previousValues/newValues/changes (JSON)
+
+  13. CashPayment — id, shopId, cashCreditId, amount, paymentMode, recordedBy, date
+
+  14. Supplier — id, shopId, supplierName, itemSource, itemName, quantity,
+      costPerUnit, totalCost, amountPaid, balance
+
+  15. SupplierPayment — id, shopId, supplierId, amount, paymentMode, recordedBy, date
+
+  16. StockPurchase — id, shopId, purchaseDate, deadline, supplierName, items (JSON),
+      itemsTotalAmount, itemsAmountPaid, itemsBalance, itemsPayments (JSON),
+      itemsPaymentStatus, invoiceReceipt, shippingCostName, shippingCostAmount,
+      shippingCostAmountPaid, shippingCostBalance, shippingCostPaidFrom,
+      shippingPaymentStatus, recordedBy, recordedByName
+
+  17. StockPurchaseEditHistory — stockPurchaseId, previousValues/newValues (JSON)
+
+  18. StockPurchasePayment — id, shopId, stockPurchaseId, paymentType (items/shipping),
+      amount, paymentMode, recordedBy
+
+  19. Expense — id, shopId, expenseType (daily/monthly/yearly/one_time), person,
+      authorizedBy, reason, amount, paidFrom (cash/mpesa/bank/daily_sales), date,
+      postedBy, postedByName, saveAsUsual
+
+  20. UsualExpense — id, shopId, name, expenseType, person, authorizedBy, amount
+
+TRACKING & HISTORY:
+  21. StockHistory — id, shopId, stockId, action (addition/edit/sale/return),
+      quantity, previousValues (JSON), details, editedBy, editedByName, date
+
+  22. ActivityLog — id, shopId, userId, action, details, date
+
+FINANCIAL:
+  23. AccountBalance — id, shopId (unique), cashBalance, mpesaBalance, bankBalance
+      One record per shop. Auto-created on first access.
+
+  24. AccountTransaction — id, shopId, accountBalanceId, type (sale_income/
+      expense_payment/stock_purchase/credit_payment/supplier_payment/transfer/
+      manual_adjustment), fromAccount, toAccount, amount, description,
+      referenceId, recordedBy, recordedByName, date
+
+  25. PaymentSummaryCorrection — id, shopId, dateFrom, dateTo, cashTotal,
+      mpesaTotal, bankTotal, correctedBy, correctedByName, timestamps
+
+SYSTEM & SETTINGS:
+  26. ShopModule — id, shopId, moduleName, enabled (Boolean)
+      10 possible modules per shop
+
+  27. ShopCategory — id, name, icon (emoji), sortOrder
+      9 defaults: pharmacy, clothes, cosmetics, food_shop, electronics,
+      hardware, supermarket, general, other
+
+  28. Location — id, country, city, sortOrder
+      Unique on [country, city]
+
+  29. TokenRevocation — id, userId, tokenIat (Int), reason, createdAt
+      For JWT invalidation (logout, password change, security events)
+
+  30. LoginAttempt — id, username, shopId, ipAddress, success (Boolean)
+      For rate limiting
+
+  31. ReceiptCounter — id, shopId (unique), prefix, counter, lastReset
+      Generates sequential receipt numbers like "RST-001"
+
+BACKUP & RECOVERY:
+  32. Backup — id, shopId, filename, fileSize, type (manual/auto), date,
+      createdBy, createdByName
+
+  33. BackupActivity — id, shopId, backupId, action (download/restore),
+      performedBy, performedByName, date
+
+  34. DeletedItem — id, shopId, recordType, recordId, recordData (JSON snapshot),
+      deletedBy, deletedByName, deletedAt, permanentlyDeleted, permanentlyDeletedAt,
+      permanentlyDeletedBy, permanentlyDeletedByName
+
+================================================================================
+8. API ROUTES (ALL 81 ENDPOINTS)
+================================================================================
+
+AUTHENTICATION (3 routes):
+  POST /api/auth/login          — Login (sets httpOnly JWT cookie)
+  POST /api/auth/logout         — Logout (revokes token, clears cookie)
+  GET  /api/auth/me              — Get current user info (from JWT)
+
+SETUP & SYSTEM (7 routes):
+  GET  /api/setup                — Check if first-time setup needed
+  POST /api/setup                — Create first owner account
+  GET  /api/health               — Database health check
+  GET  /api/login-config         — Public login page branding config
+  GET  /api/seed                 — Database seeding (protected by AUTH_SECRET)
+  POST /api/migrate/shop-users   — One-time migration for ShopUser links
+  GET  /api/                     — Liveness check ("Hello, world!")
+
+OWNER ROUTES (22 routes):
+  GET  /api/owner/dashboard      — Owner dashboard metrics
+  GET  /api/owner/shops          — List all shops (with modules, users)
+  POST /api/owner/shops          — Create new shop (with superadmin)
+  PUT  /api/owner/shops/[id]     — Edit/suspend/unsuspend/renew shop
+  GET  /api/owner/users          — List all non-owner users
+  POST /api/owner/users          — Create user (any role)
+  PUT  /api/owner/users/[id]     — Edit/suspend/reset-password/reset-permissions
+  GET  /api/owner/owners         — List all owners (full owners only)
+  POST /api/owner/owners         — Create owner (full/sub)
+  GET  /api/owner/categories     — List shop categories
+  POST /api/owner/categories     — Create category
+  PUT  /api/owner/categories/[id]— Edit category
+  DELETE /api/owner/categories/[id] — Delete category
+  POST /api/owner/categories/seed — Seed default categories
+  GET  /api/owner/locations      — List locations
+  POST /api/owner/locations      — Create location
+  PUT  /api/owner/locations/[id] — Edit location
+  DELETE /api/owner/locations/[id] — Delete location
+  POST /api/owner/locations/seed — Seed locations from existing shops
+  GET  /api/owner/shop-users     — List user-shop assignments
+  POST /api/owner/shop-users     — Assign user to shop
+  DELETE /api/owner/shop-users   — Remove user from shop
+  PUT  /api/owner/profile        — Edit owner profile / change password
+  GET  /api/owner/activity-log   — System activity log with filters
+  GET  /api/owner/shops-info     — Cross-shop summary report
+  GET  /api/owner/superadmins    — List all superadmins with shop counts
+  GET  /api/owner/system-status  — Server health, DB size, backups
+  POST /api/owner/system-status  — Trigger manual backup
+
+SHOP ROUTES — SALES (5 routes):
+  GET    /api/shop/sales                — List sales (paginated, filterable)
+  POST   /api/shop/sales                — Create sale (generates receipt, updates stock & accounts)
+  PUT    /api/shop/sales                — Edit sale (adjusts stock & accounts)
+  DELETE /api/shop/sales                — Delete sale (restores stock, recovery bin)
+  GET    /api/shop/sales/[id]           — Get single sale (+ edit history with ?action=history)
+  PUT    /api/shop/sales/[id]           — Edit sale by ID
+  DELETE /api/shop/sales/[id]           — Delete sale by ID
+  GET    /api/shop/sales/payment-summary — Daily payment totals (cash/mpesa/bank)
+  POST   /api/shop/sales/payment-summary — Correct payment summary (redistribution only)
+
+SHOP ROUTES — STOCK (4 routes):
+  GET    /api/shop/stock           — List stock items (searchable, paginated)
+  POST   /api/shop/stock           — Add stock item (with history)
+  PUT    /api/shop/stock/[id]      — Edit stock or add quantity
+  DELETE /api/shop/stock/[id]      — Delete stock (recovery bin, nullifies sale references)
+  GET    /api/shop/stock-history   — Stock change history
+
+SHOP ROUTES — STOCK PURCHASES (4 routes):
+  GET    /api/shop/stock-purchases         — List purchases (with items, payments, status)
+  POST   /api/shop/stock-purchases         — Create purchase (multi-item, multi-account)
+  PUT    /api/shop/stock-purchases/[id]    — Edit purchase (reverses & reapplies account deductions)
+  DELETE /api/shop/stock-purchases/[id]    — Delete purchase (recovery bin)
+  GET    /api/shop/stock-purchases/history — Edit history for a purchase
+
+SHOP ROUTES — SUPPLIERS (4 routes):
+  GET    /api/shop/suppliers        — List suppliers (with payments)
+  POST   /api/shop/suppliers        — Create supplier record
+  PUT    /api/shop/suppliers        — Edit supplier (recalculates balance)
+  DELETE /api/shop/suppliers        — Delete supplier (cascades payments)
+  PUT    /api/shop/suppliers/[id]   — Edit supplier by ID
+
+SHOP ROUTES — CREDIT / ITEM CREDIT (4 routes):
+  GET    /api/shop/credit           — List credit sales (with payments, edit history)
+  POST   /api/shop/credit           — Create credit sale (stock deduction, deposit handling)
+  PUT    /api/shop/credit/[id]      — Edit credit sale (stock adjustment, balance recalc)
+  DELETE /api/shop/credit/[id]      — Delete credit sale (restore stock, recovery bin)
+  GET    /api/shop/credit/history   — Edit history for a credit sale
+
+SHOP ROUTES — CASH CREDITS (5 routes):
+  GET    /api/shop/cash-credits           — List cash credits (with payments, edit history)
+  POST   /api/shop/cash-credits           — Create cash credit (deducts from accounts)
+  PUT    /api/shop/cash-credits           — Edit cash credit (recalculates balance)
+  DELETE /api/shop/cash-credits           — Delete cash credit (restore disbursements)
+  PUT    /api/shop/cash-credits/[id]      — Edit cash credit by ID
+  DELETE /api/shop/cash-credits/[id]      — Delete cash credit by ID
+  GET    /api/shop/cash-credits/history   — Edit history for a cash credit
+
+SHOP ROUTES — EXPENSES (7 routes):
+  GET    /api/shop/expenses             — List expenses (filterable by type, date, person)
+  POST   /api/shop/expenses             — Create expense (deducts from account, optional usual expense)
+  PUT    /api/shop/expenses             — Edit expense
+  DELETE /api/shop/expenses             — Delete expense (refund to account, recovery bin)
+  PUT    /api/shop/expenses/[id]        — Edit expense by ID
+  DELETE /api/shop/expenses/[id]        — Delete expense by ID
+  GET    /api/shop/expenses/usual       — List usual expense templates
+  PUT    /api/shop/expenses/usual/[id]  — Edit usual expense
+  DELETE /api/shop/expenses/usual/[id]  — Delete usual expense
+  GET    /api/shop/usual-expenses       — List usual expenses (alias)
+
+SHOP ROUTES — PAYMENTS (5 routes):
+  GET  /api/shop/payments              — List all payments (credit, cash, supplier)
+  POST /api/shop/payments/cash         — Record cash credit payment (adds to balance)
+  POST /api/shop/payments/credit       — Record item credit payment (adds to balance)
+  POST /api/shop/payments/supplier     — Record supplier payment (deducts from balance)
+  POST /api/shop/payments/stock-purchase — Record stock purchase payment (deducts from balance)
+
+SHOP ROUTES — REPORTS (10 routes):
+  GET  /api/shop/reports/sales        — Sales breakdown by payment mode, daily, top items
+  GET  /api/shop/reports/stock        — Stock value, low stock, item count
+  GET  /api/shop/reports/expenses     — Expense breakdown by type, comparison periods
+  GET  /api/shop/reports/credit       — Credit outstanding, paid, aging analysis
+  GET  /api/shop/reports/supplier     — Supplier outstanding, paid, by-supplier breakdown
+  GET  /api/shop/reports/payments     — Payment totals by type, daily breakdown
+  GET  /api/shop/reports/net-profit   — Revenue - COGS - expenses - supplier payments
+  GET  /api/shop/reports/summary      — Aggregated dashboard (sales + expenses + credit + accounts)
+  GET  /api/shop/reports/generate     — Full JSON data for all report types (for PDF)
+  POST /api/shop/reports/encrypt-pdf  — Encrypt PDF with password (uses qpdf CLI)
+
+SHOP ROUTES — OTHER (18 routes):
+  GET  /api/shop/dashboard            — Today's stats: sales, expenses, credit, low stock
+  GET  /api/shop/daily-summary        — Payment summary + deductions + low stock + expiring
+  GET  /api/shop/activity-log         — Last 20 shop activities
+  GET  /api/shop/my-shops             — List user's accessible shops
+  PUT  /api/shop/profile              — Edit profile (name, email, phone)
+  PUT  /api/shop/profile/password     — Change password (revokes all tokens)
+  GET  /api/shop/management           — Full shop settings
+  GET  /api/shop/management/backup    — List backups
+  POST /api/shop/management/backup    — Create backup or restore from backup
+  GET  /api/shop/management/backup/download — Download backup file
+  GET  /api/shop/recovery-bin         — List soft-deleted items
+  POST /api/shop/recovery-bin         — Restore deleted item
+  DELETE /api/shop/recovery-bin       — Permanently delete item
+  GET  /api/shop/reminders            — Low stock, expiring items, credit deadlines
+  PUT  /api/shop/reminders/[id]       — Dismiss reminder (501 not implemented)
+  GET  /api/shop/reminders/auto       — Auto reminder check (501 not implemented)
+  GET  /api/shop/accounts             — List shop team members
+  PATCH /api/shop/accounts/[id]      — Suspend/activate/reset password for team member
+  GET  /api/shop/accounts-balances    — Get cash/mpesa/bank balances
+  POST /api/shop/accounts-balances    — Add/withdraw/transfer between accounts
+  GET  /api/shop/account-transactions — Account transaction history
+  PUT  /api/shop/login-banner         — Upload custom login banner image
+  DELETE /api/shop/login-banner       — Remove login banner
+  POST /api/shop/verify-password      — Verify password for sensitive operations
+  POST /api/shop/verify-superadmin   — Verify superadmin password
+
+OTHER (2 routes):
+  GET  /api/download                  — Download source code ZIP (owner only)
+  GET  /api/cron/purge-recovery-bin   — Cron: permanently delete 7-day-old recovery items
+
+================================================================================
+9. FRONTEND PAGES & COMPONENTS
+================================================================================
+
+The app is a SINGLE-PAGE APPLICATION (SPA). All routing happens client-side via
+the Zustand store's currentView, ownerPage, and shopPage state.
+
+PAGE ROUTING (in src/app/page.tsx):
+  1. If no users exist → Show SetupPage
+  2. If not authenticated → Show LoginPage (shop user) or redirect to /owners
+  3. If currentView === 'owner' → Show OwnerLayout
+  4. If currentView === 'shop' → Show ShopLayout
+
+OWNER PORTAL PAGES (10 pages):
+  - Dashboard: Welcome banner, 6 metric cards (shops, users, revenue), quick actions
+  - Register Shop: 5-step wizard (info → location → subscription → modules → superadmin)
+  - Manage Shops: Full CRUD table, status filters, module toggles, user assignment
+  - Manage Users: Full CRUD, permission matrix editor (55+ checkboxes), shop assignment
+  - Add Owner: Create full/sub owners, multi-shop assignment
+  - Categories & Locations: Emoji icons, sort order, CRUD for both
+  - Shops Info: Cross-shop summary report (stock, sales, date range)
+  - Activity Log: System-wide activity timeline with date filtering
+  - Profile: Edit personal info, change password
+  - System Status: Server health, DB size, backup calendar, backup trigger
+
+SHOP PORTAL PAGES (22 pages):
+  HOME:
+  - 3x3 grid of action cards (permission-gated): Cash Sale, Edit Sales, Expense,
+    Add Stock, Add Credit Sale, Stock Purchases, Payments, Account Balances, Contact Us
+
+  SALES:
+  - Cash Sale: Full POS with stock search, cart, payment method, receipt, undo
+  - Edit Cash Sales: Sales table with filters, edit/delete/history/receipt per sale
+    + payment summary correction (redistribute between cash/mpesa/bank)
+
+  INVENTORY:
+  - Stock: Full CRUD with search, sort, filters, expiry tracking, history
+  - Stock Purchases: Multi-item purchase orders, supplier tracking, multi-account
+    payment, invoice upload, edit history
+
+  CREDITS & SUPPLIERS:
+  - Credit & Suppliers Hub: Tabbed interface (Item Credit / Cash Credit)
+    - Item Credit: Cart-based credit sales with stock, extra charges, deposits
+    - Cash Credit: Cash disbursement loans with authorized-by, deduct-from-sales
+  - Suppliers: Simple supplier tracking with payment recording
+
+  FINANCES:
+  - Expenses: CRUD with type (daily/monthly/yearly), person, account, PDF receipt
+  - Payments: Unified payment recording for credit, cash credit, and suppliers
+  - Account Balances: Triple-account (Cash, M-Pesa, Bank) with add/withdraw/transfer
+  - Account Management: Team member CRUD with permission matrix
+
+  REPORTS (8 report pages):
+  - Summary Report: Daily financial snapshot (single date)
+  - Sales Report: KPI cards, area chart, top items, payment breakdown
+  - Expense Report: Bar chart, type breakdown, period comparison
+  - Stock Report: Stock value, low stock, expired items, health indicators
+  - Credit Report: Overdue tracking, status breakdown, aging analysis
+  - Supplier Report: Purchase history, payment tracking, top suppliers
+  - Payment History: Unified across all payment types
+  - Generate Full Report: Multi-type selection, preview, PDF/Excel, password-protected
+
+  ADMIN:
+  - Recovery Bin: Soft-deleted items with restore/permanent-delete, 7-day countdown
+  - Reminders: Low stock, expired, expiring soon, credit/supplier deadlines
+  - Recent Activity: Last 20 shop activities with icon-coded actions
+  - Shop Management: Shop details, receipt settings, logo upload, backup/restore
+  - Profile: Edit name/email/phone, change password
+
+================================================================================
+10. REPORTS SYSTEM — HOW IT WORKS
+================================================================================
+
+REPORT TYPES:
+  1. Sales Report — Revenue, transaction count, average transaction, top items
+     by revenue and quantity, payment mode breakdown, daily sales trend (area chart)
+  2. Expense Report — Total expenses, breakdown by type (daily/monthly/yearly/
+     one-time), comparison with previous period, bar chart
+  3. Stock Report — Total items, total units, total value (cost vs retail),
+     low stock count, expired items, stock value distribution
+  4. Credit Report — Outstanding total, paid total, unpaid/partial counts,
+     aging analysis, credit sales breakdown
+  5. Supplier Report — Outstanding total, paid total, by-supplier breakdown,
+     purchase and payment tracking
+  6. Payment Report — Payment totals by type (credit/cash/supplier), daily
+     breakdown, by-creditor/supplier grouping
+  7. Net Profit Report — Revenue - COGS (cost of goods sold from stock buying
+     price) - expenses - supplier payments = gross profit, net profit, margin %
+  8. Summary Report — Combined dashboard view of all above for a date range
+  9. Generate Full Report — Generates all sub-reports as JSON, renders preview
+     on-screen, exports as single PDF or Excel
+
+DATE FILTERING:
+  - Preset periods: Today, Yesterday, This Week, Last Week, This Month,
+    Last Month, This Year, Last Year, All Time, Custom
+  - Custom date ranges use a date picker
+  - Timezone-aware: UTC offset sent from frontend, converted in backend
+  - All date filters use the buildDateFilter() helper which converts local
+    YYYY-MM-DD strings to UTC Date objects for accurate Prisma queries
+
+PDF GENERATION (using jsPDF + jspdf-autotable):
+  - A4 format with branded header (dark slate banner, rose accent stripe)
+  - KPI cards with colored headers (9-color palette)
+  - Data tables with alternating row colors
+  - Section banners for visual separation
+  - "Thank you for choosing our system" footer
+  - Optional password encryption (via qpdf CLI on server)
+
+EXCEL EXPORT (using SheetJS xlsx library):
+  - Standard .xlsx format
+  - Custom column widths
+  - Triggered via file download in browser
+
+CACHING:
+  - All report APIs use in-memory response cache (30-second TTL)
+  - Cache is invalidated on any data mutation (sale, expense, stock change)
+  - Cache key format: "shopId:reportType:dateRange"
+
+================================================================================
+11. ACCOUNT BALANCE SYSTEM (CASH, M-PESA, BANK)
+================================================================================
+
+Each shop has exactly ONE AccountBalance record with three fields:
+  - cashBalance
+  - mpesaBalance (M-Pesa is Kenya's mobile money service)
+  - bankBalance
+
+HOW BALANCES CHANGE:
+  - SALE (+): When a sale is made, the total is added to the payment mode's
+    account (cash → cashBalance, mpesa → mpesaBalance, bank → bankBalance)
+  - EXPENSE (-): When an expense is recorded, the amount is deducted from
+    the selected paidFrom account
+  - CREDIT PAYMENT (+): When a customer pays off credit, the amount is added
+    to the payment mode's account
+  - CASH CREDIT (-): When cash is given as a loan, the disbursement amount
+    is deducted from the selected account
+  - SUPPLIER PAYMENT (-): When paying a supplier, the amount is deducted
+    from the selected account
+  - STOCK PURCHASE (-): When purchasing stock, the amount is deducted from
+    the selected account (supports multi-account payment)
+  - TRANSFER: Money can be moved between accounts (cash → mpesa, etc.)
+  - MANUAL ADJUSTMENT: Admin can add or subtract from any account
+
+TRANSACTION LOG:
+  Every balance change creates an AccountTransaction record with:
+  - type: sale_income, expense_payment, stock_purchase, credit_payment,
+    supplier_payment, transfer, manual_adjustment
+  - fromAccount, toAccount, amount
+  - description (human-readable)
+  - referenceId (links to the source record)
+  - recordedBy, recordedByName, date
+
+ACCOUNT BALANCE PAGE FEATURES:
+  - View all three balances with hide/show toggle (eye icon)
+  - Add money to an account
+  - Withdraw money from an account
+  - Transfer between accounts
+  - View full transaction history with date filtering
+
+================================================================================
+12. CREDIT & CASH CREDIT SYSTEM
+================================================================================
+
+ITEM CREDIT (CreditSale):
+  - A customer takes items on credit (not paying immediately)
+  - Can be linked to stock items (stock quantity is deducted)
+  - Can be custom items (no stock deduction)
+  - Extra charges: Cash type (fixed amount) or Service type (percentage)
+    that are deducted from daily sales
+  - Deposit: Optional upfront payment that reduces the balance
+  - Deadline: Optional due date for the credit
+  - Receipt: Generated with credit badge, creditor details, items list
+  - Status: unpaid → partial → paid (auto-calculated based on payments)
+  - Edit history: All changes tracked (who, what, when)
+
+CASH CREDIT (CashCredit):
+  - Cash loan/advance given to someone (not tied to inventory)
+  - Reason: Advance, Loan, Emergency, or custom
+  - Cash Disbursements: The loan amount can come from cash, M-Pesa, or bank
+  - Authorized By: The person who approved the loan
+  - Deduct From Sales: If enabled, the balance is automatically deducted
+    from future daily sales
+  - Receipt: Generated with loan details
+  - Status: unpaid → partial → paid
+
+PAYMENT RECORDING:
+  - Payments recorded via POST /api/shop/payments/credit or /cash
+  - Each payment: amount, payment mode (cash/mpesa/bank)
+  - Payment adds to account balance and reduces credit balance
+  - Status auto-updates: balance reaches 0 → status = "paid"
+
+================================================================================
+13. STOCK & INVENTORY SYSTEM
+================================================================================
+
+STOCK ITEMS:
+  - Each item: name, buyingPrice, sellingPrice, quantity, threshold, expiryDate
+  - Search by name, sort by any column
+  - Low stock alert: when quantity <= threshold (configurable per shop)
+  - Expiry tracking: items have optional expiry dates
+  - Expiry reminders: 1 week, 2 weeks, 3 weeks, 1 month, 3 months, or custom
+
+STOCK OPERATIONS:
+  - ADD: New item with all fields, creates StockHistory (action: "addition")
+  - RECEIVE STOCK (add quantity): Increments quantity, creates StockHistory
+  - EDIT: Changes name, prices, threshold, expiry — creates StockHistory with
+    previous values
+  - SALE: Quantity decremented automatically when a sale is made
+  - DELETE: Soft-deleted to Recovery Bin (stock history also preserved)
+
+STOCK HISTORY:
+  - Every stock change is recorded with: action type, quantity change,
+    previous values (JSON), editor name, timestamp
+
+STOCK PURCHASES (structured purchase orders):
+  - Multi-item: One purchase can have multiple items with different quantities
+  - Supplier tracking: supplierName, deadline
+  - Multi-account payment: Items can be paid from different accounts
+  - Shipping cost: Separate tracking for shipping with its own payment
+  - Invoice receipt: File upload for purchase invoices
+  - Edit history: All changes tracked
+  - Payment status: unpaid → partial → paid (for both items and shipping)
+
+================================================================================
+14. PAYMENT SYSTEM
+================================================================================
+
+The payment system is UNIFIED across three types:
+
+1. CREDIT PAYMENTS (customer paying off item credit):
+   - POST /api/shop/payments/credit
+   - Adds to account balance
+   - Reduces CreditSale.balance
+   - Updates CreditSale.status
+
+2. CASH CREDIT PAYMENTS (cash credit repayment):
+   - POST /api/shop/payments/cash
+   - Adds to account balance
+   - Reduces CashCredit.balance
+   - Updates CashCredit.status
+
+3. SUPPLIER PAYMENTS (paying supplier for goods):
+   - POST /api/shop/payments/supplier
+   - Deducts from account balance (money going out)
+   - Reduces Supplier.balance
+   - Increases Supplier.amountPaid
+
+4. STOCK PURCHASE PAYMENTS (paying for stock orders):
+   - POST /api/shop/payments/stock-purchase
+   - Deducts from account balance
+   - Updates StockPurchase items/shipping balance and status
+
+PAYMENT MODES:
+  - cash: Physical cash
+  - mpesa: M-Pesa mobile money transfer
+  - bank: Bank transfer/cheque
+
+PAYMENT SUMMARY CORRECTION:
+  - If daily sales were recorded with wrong payment modes, the owner can
+    correct the summary
+  - RULE: New totals must equal the raw total (no adding or removing money,
+    only redistributing between cash/mpesa/bank)
+  - Creates PaymentSummaryCorrection record for audit trail
+  - Adjusts account balances accordingly
+
+================================================================================
+15. BACKUP & RESTORE SYSTEM
+================================================================================
+
+BACKUP:
+  - Manual trigger from Shop Management page
+  - Exports ALL shop data as JSON (21 entity types)
+  - Includes: shop settings, modules, users, stock, all sales, all credits,
+    all payments, all expenses, account balances, transactions, activity log,
+    edit histories, deleted items, usual expenses
+  - Saved to backups/json/ directory with timestamp filename
+  - Creates Backup record in database
+  - Creates BackupActivity record (action: "backup")
+
+RESTORE:
+  - Upload a backup JSON file
+  - Two-phase process:
+    1. DELETE: Remove all existing data in reverse dependency order
+       (edit histories first, then payments, then records, then top-level)
+    2. INSERT: Restore all data in forward order (26 steps)
+  - Handles ID conflicts with upsert logic
+  - Creates BackupActivity record (action: "restore")
+
+AUTO-CLEANUP:
+  - Backups older than 7 days are automatically deleted
+
+================================================================================
+16. RECOVERY BIN (SOFT DELETE)
+================================================================================
+
+HOW IT WORKS:
+  - When a sale, stock item, expense, credit sale, cash credit, or stock
+    purchase is deleted, it is NOT permanently removed
+  - Instead, a snapshot is saved to the DeletedItem table:
+    - recordType: sale/stock/expense/stock_purchase/credit_sale/cash_credit
+    - recordData: Full JSON of the record + all child records
+    - deletedBy, deletedByName, deletedAt
+  - The original record IS deleted from its table (hard delete after snapshot)
+
+RESTORE:
+  - POST /api/shop/recovery-bin with { recoveryId }
+  - Parses the JSON snapshot
+  - Re-creates the original record
+  - Restores stock quantities (if applicable)
+  - Reverses account balance changes
+  - Deletes the DeletedItem snapshot
+
+PERMANENT DELETE:
+  - Available via DELETE /api/shop/recovery-bin
+  - Marks the item as permanentlyDeleted (cannot be restored)
+  - Items auto-purged after 7 days by cron job
+
+RECOVERY BIN PAGE:
+  - Tabs: All, Sale, Stock, Expense, Stock Purchase, Credit Sale, Cash Credit
+  - Days remaining countdown
+  - Type-specific icons
+  - Restore and permanent delete buttons
+
+================================================================================
+17. RECEIPT GENERATION
+================================================================================
+
+RECEIPT TYPES:
+  1. Sale Receipt — Generated after each cash sale
+  2. Credit Sale Receipt — Generated for credit sales (marked as "INVOICE")
+  3. Cash Credit Receipt — Generated for cash loans
+  4. Expense Receipt — Optional PDF receipt for recorded expenses
+
+RECEIPT FORMAT:
+  - Two formats: 58mm (thermal) and 80mm (wider)
+  - Configurable per shop in Shop Management settings
+  - Sequential numbering: e.g., "RST-001", "RST-002" (prefix configurable)
+
+RECEIPT CONTENT:
+  - Shop logo (if uploaded, base64 encoded)
+  - Shop name, location, phone
+  - Receipt number and date
+  - Item list: name, quantity, unit price, total (dashed separators)
+  - Extra charges section (for credit sales)
+  - Deposit section (for credit sales)
+  - TOTAL amount (bold, large)
+  - Payment mode
+  - Custom footer message (configurable per shop)
+  - "Thank you" message
+
+PDF RECEIPT GENERATION (using jsPDF):
+  - A4 format for download
+  - Dashed-border sections
+  - Credit sale invoices get a red "INVOICE" badge
+  - Downloaded automatically or shared
+
+PRINT RECEIPT:
+  - Browser print dialog with @media print CSS
+  - Only the receipt content is printed (rest of page hidden)
+
+================================================================================
+18. EXPORT FEATURES (EXCEL, PDF)
+================================================================================
+
+EXCEL EXPORT:
+  - Available on most list pages: Sales, Expenses, Stock, Credit, Suppliers,
+    Payments, Stock Purchases, Reports
+  - Uses SheetJS (xlsx) library
+  - Standard .xlsx format
+  - Custom column widths
+  - Auto-downloaded in browser
+
+PDF EXPORT:
+  - Available on all 8 report types
+  - Uses jsPDF + jspdf-autotable (programmatic, no html2canvas)
+  - A4 format with professional styling:
+    - Dark header banner with title
+    - Rose accent stripe
+    - KPI metric cards with colored headers
+    - Data tables with alternating rows
+    - Section banners for visual separation
+    - "Thank you" footer
+  - Password protection: "All Reports + Net" export can be encrypted with
+    a password (uses qpdf CLI on server)
+
+================================================================================
+19. REMINDERS SYSTEM
+================================================================================
+
+5 REMINDER CATEGORIES:
+  1. LOW STOCK: Items where quantity <= threshold
+     - Shows: name, quantity, threshold, deficit, buying/selling price
+  2. EXPIRED ITEMS: Stock past expiry date
+     - Shows: name, quantity, expiry date, days expired, selling price
+  3. EXPIRING SOON: Stock expiring within 7 days
+     - Shows: name, quantity, expiry date, days remaining
+  4. CUSTOMER CREDIT DEADLINES: Unpaid/partial credit sales with deadline
+     within 7 days
+     - Urgency: overdue (red), urgent (amber, 3 days), soon (blue, 7 days)
+     - Shows: creditor name, phone, balance, deadline, days left
+  5. SUPPLIER PAYMENT DEADLINES: Stock purchases with deadline within 7 days
+     - Same urgency color coding
+
+REMINDERS PAGE:
+  - Tabbed interface (5 tabs with count badges)
+  - Expandable items with details
+  - Color-coded urgency indicators
+  - Data fetched from GET /api/shop/reminders
+
+NOTE: Dismiss (PUT /api/shop/reminders/[id]) and Auto (GET /api/shop/reminders/auto)
+are currently 501 Not Implemented — placeholder for future push notifications.
+
+================================================================================
+20. OWNER PORTAL FEATURES
+================================================================================
+
+DASHBOARD:
+  - Total Shops, Active Shops, Expiring Soon, Suspended, Total Users, Revenue
+  - Quick action buttons to navigate to key pages
+
+REGISTER SHOP (5-step wizard):
+  Step 1: Shop Info — name, category, phone, email
+  Step 2: Location — country, city, sub-location (from DB or custom)
+  Step 3: Subscription — plan selection (1mo/3mo/4mo/6mo/1yr) or custom price
+  Step 4: Modules — toggle 10 feature modules on/off
+  Step 5: Super Admin — create new or assign existing superadmin user
+
+MANAGE SHOPS:
+  - Table with search, status filter (all/active/expiring/grace/suspended)
+  - Edit dialog: name, category, location, phone, email, currency, low stock
+    threshold, subscription dates
+  - Module toggling: enable/disable modules per shop
+  - User assignment: view assigned users, add/remove users
+  - Subscription management: renew, suspend, activate
+  - Delete shop (with confirmation)
+
+MANAGE USERS:
+  - Table with search and multi-filter (shop, role, status, category, city)
+  - Create user: username, password, full name, role, shop assignment
+  - Permission matrix: 55+ checkboxes organized by category
+  - Role-based defaults auto-applied
+  - Actions: edit, suspend/activate, reset password, delete
+
+ADD OWNER:
+  - Full owners only
+  - Create full owners (access all shops) or sub-owners (limited shops)
+  - Multi-shop assignment for sub-owners
+  - Password reset, suspend, delete
+
+CATEGORIES & LOCATIONS:
+  - Categories: name + emoji icon + sort order (9 defaults)
+  - Locations: country + city + sort order (unique constraint)
+  - Used in shop registration and filtering
+
+SHOPS INFO (Summary Report):
+  - Cross-shop comparison for a date range
+  - Per shop: total items, total stock quantity, cash sales, transaction count
+
+ACTIVITY LOG:
+  - System-wide activity timeline
+  - Filter by shop, user, action type, date range
+  - Computed metrics: logins today, activities this week, most active user/shop
+
+SYSTEM STATUS:
+  - Server uptime, database size, storage usage
+  - SVG ring charts for health metrics
+  - 7-day backup calendar (success/pending/failed per day)
+  - Manual "Backup Now" button
+
+PROFILE:
+  - Edit full name, email, phone
+  - Change password (verifies current, revokes all tokens)
+
+================================================================================
+21. SHOP USER PORTAL FEATURES
+================================================================================
+
+HOME (9 action cards):
+  Cash Sale, Edit Cash Sale, Expense, Add Stock, Add Credit Sale,
+  Stock Purchases, Payments, Account Balances, Contact Us
+  (each card permission-gated and module-gated)
+
+CASH SALE (POS):
+  - Search stock items, click to add to cart
+  - Adjust quantity in cart, remove items
+  - Select payment method (Cash/M-Pesa/Bank)
+  - Account balance validation before confirming
+  - Receipt generation (print/share/download PDF)
+  - Undo recent sale
+  - Export sales to Excel/PDF
+
+EDIT CASH SALES:
+  - Filterable table: search, payment mode, posted by, item, date period
+  - Edit: change quantity, total, payment mode
+  - Delete: soft delete to recovery bin
+  - View edit history: who changed what, when
+  - View/print receipt for any past sale
+  - Payment summary: daily cash/mpesa/bank totals with correction
+
+STOCK MANAGEMENT:
+  - Add: name, buying price, selling price, quantity, threshold, expiry
+  - Edit: inline or dialog, all fields
+  - Delete: soft delete to recovery bin
+  - Sort by any column, search/filter
+  - Stock history: view all changes for an item
+
+STOCK PURCHASES:
+  - Add: supplier, deadline, multi-item rows, multi-account payment,
+    invoice upload, shipping cost
+  - Edit: modify items, shipping, payments
+  - Delete: soft delete to recovery bin
+  - Payment recording
+  - Edit history
+
+CREDIT & SUPPLIERS HUB:
+  - Item Credit tab: cart-based, stock-linked, extra charges, deposits, receipts
+  - Cash Credit tab: cash loans, authorized-by, deduct-from-sales
+  - Payment recording for both types
+  - Edit/delete/history/receipts for both
+
+EXPENSES:
+  - Add: type (daily/monthly/yearly/one_time), person, reason, amount, account
+  - Edit/delete with recovery bin
+  - Save as Usual Expense (template for quick re-entry)
+  - PDF receipt, Excel export
+  - Period filtering
+
+PAYMENTS:
+  - Tabs: Item Credit / Cash Credit / Supplier
+  - Select creditor/supplier, enter amount, pick payment mode
+  - Period filtering
+
+ACCOUNT BALANCES:
+  - View Cash, M-Pesa, Bank balances (hide/show toggle)
+  - Add money to account
+  - Withdraw from account
+  - Transfer between accounts
+  - Full transaction history with date filtering
+
+ACCOUNT MANAGEMENT:
+  - Create/edit sub-admins
+  - Permission matrix editor (same as owner's manage-users)
+  - Suspend/activate, reset password
+
+REPORTS (8 pages):
+  - Summary, Sales, Expense, Stock, Credit, Supplier, Payment History,
+    Generate Full Report
+  - All with: date filtering, on-screen display, PDF export, Excel export
+
+RECOVERY BIN:
+  - Tabs by record type
+  - Restore or permanently delete
+  - Days remaining countdown
+
+REMINDERS:
+  - Low stock, expired, expiring soon, credit deadlines, supplier deadlines
+  - Urgency color coding
+
+RECENT ACTIVITY:
+  - Last 20 shop activities
+  - Icon-coded action types
+  - Relative timestamps
+
+SHOP MANAGEMENT:
+  - Edit shop details (name, location, phone, email, currency)
+  - Receipt settings (header, footer, message, format, prefix)
+  - Logo upload
+  - Shop switcher (for multi-shop users)
+  - Manual backup trigger
+  - Backup calendar (7 days)
+  - Restore from backup file
+
+PROFILE:
+  - Edit name, email, phone
+  - Change password
+
+================================================================================
+22. SECURITY FEATURES
+================================================================================
+
+AUTHENTICATION:
+  - JWT tokens in httpOnly cookies (not accessible via JavaScript)
+  - HS256 algorithm with configurable secret
+  - 24-hour token expiry
+  - Unique token ID (jti) for tracking
+  - Rate limiting: 5 login attempts per 15 minutes
+  - Token revocation: per-token (logout) and global (password change)
+  - Password hashing: bcrypt with 12 rounds
+
+HTTP HEADERS (middleware + next.config.ts):
+  - X-Frame-Options: DENY (anti-clickjacking)
+  - X-Content-Type-Options: nosniff
+  - X-XSS-Protection: 1; mode=block
+  - Referrer-Policy: strict-origin-when-cross-origin
+  - Strict-Transport-Security: max-age=31536000 (production)
+  - Content-Security-Policy: restrictive (self-only scripts/styles)
+  - Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+INPUT VALIDATION:
+  - Zod schema validation on login and setup endpoints
+  - Server-side permission checks on every API route
+  - Anti-spoofing: soldBy/recordedBy forced from authenticated user
+  - Shop access verification: users can only access their assigned shops
+
+DATABASE:
+  - Parameterized queries (Prisma ORM — no SQL injection)
+  - Foreign key constraints
+  - Unique constraints on critical fields
+
+================================================================================
+23. CACHING & PERFORMANCE
+================================================================================
+
+IN-MEMORY RESPONSE CACHE (response-cache.ts):
+  - TTL-based (default 30 seconds, configurable per call)
+  - Cache key format: "shopId:section:subsection"
+  - Used by: dashboard, daily summary, reports, shop management
+  - Automatic cleanup: expired entries purged every 5 minutes
+  - Manual invalidation: invalidateShopData(shopId) on all mutations
+
+AUTH CACHE (api-auth.ts):
+  - authCache: token → user, 2-minute TTL
+  - shopAccessCache: userId → Set<shopId>, 60-second TTL
+  - Both cleaned every 2 minutes
+
+CODE SPLITTING:
+  - Heavy components lazy-loaded with React.lazy() + Suspense
+  - Loading spinner shown during component load
+
+DATABASE:
+  - Lazy PrismaClient initialization (Proxy pattern — no connection at build time)
+  - Connection pooling: 5 connections, 10s timeout
+
+================================================================================
+24. DEPLOYMENT
+================================================================================
+
+PRODUCTION (Node.js):
+  - next build generates standalone output
+  - next start serves the app
+  - prisma db push ensures schema is current
+  - Environment variables: DATABASE_URL, AUTH_SECRET, TOKEN_SECRET
+
+PHP VERSION (for XAMPP / local servers):
+  - Static HTML/CSS/JS export from Next.js (no Node.js needed at runtime)
+  - 88 PHP endpoint files replacing all API routes
+  - MySQL database (31 tables via schema.sql)
+  - PDO MySQL for database connection
+  - Apache .htaccess for URL routing (80+ rewrite rules)
+  - JWT authentication (HS256, httpOnly cookies, bcrypt)
+  - Same features as the Node.js version
+  - .env file for configuration (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS, AUTH_SECRET)
+
+DATABASE SEEDING:
+  - Creates owner user: owner / owner123
+  - 5 subscription plans
+  - Demo shop with 5 stock items
+  - Demo superadmin: admin / admin123
+  - Expiring and suspended demo shops
+
+================================================================================
+25. FILE STRUCTURE
+================================================================================
+
+src/
+  app/
+    page.tsx                    — Main entry point (SPA router)
+    layout.tsx                  — Root layout (fonts, metadata, toasters)
+    owners/page.tsx             — Owner login page
+    ownerrx/page.tsx            — Owner login (alternate route)
+    api/                        — 81 API route files (see section 8)
+  components/
+    login.tsx                   — Shop user login
+    setup-page.tsx              — First-time setup
+    m-icon.tsx                  — Brand icon SVG
+    owner/                      — 10 owner components
+    shop/                       — 22+ shop components (with sub-modules)
+    ui/                         — 49 shadcn/ui components
+  lib/
+    store.ts                    — Zustand state management
+    db.ts                       — Prisma client (lazy singleton)
+    jwt.ts                      — JWT token creation/verification
+    auth.ts                     — Password hashing, permissions, modules
+    api-auth.ts                 — API authentication middleware
+    api-permissions.ts          — Permission checking utility
+    types.ts                    — Shared TypeScript types
+    token.ts                    — Legacy signed token utility
+    date-utils.ts               — Date range calculations
+    date-filter.ts              — Timezone-aware date filter builder
+    account-utils.ts            — Account balance helper
+    recovery-bin.ts             — Soft-delete snapshot
+    recovery-purge.ts           — Auto-purge cron (7 days)
+    shop-backup.ts              — Full backup/restore system
+    response-cache.ts           — In-memory TTL cache
+    escape-html.ts              — XSS prevention
+    pdf-utils.ts                — PDF generation utilities
+    excel-utils.ts              — Excel export utility
+    use-login.ts                — Login React hook
+    db-ensure-columns.ts        — Migration safety net
+    utils.ts                    — CSS class merging (cn)
+  hooks/
+    use-mobile.ts               — Mobile detection hook
+    use-toast.ts                — Toast notification system
+  middleware.ts                 — Security headers
+
+prisma/
+  schema.prisma                 — 31-table database schema
+
+CONFIG FILES:
+  next.config.ts                — Next.js configuration
+  package.json                  — Dependencies and scripts
+  tailwind.config.ts            — Tailwind CSS configuration
+  tsconfig.json                 — TypeScript configuration
+  .env.example                  — Environment variable template
+  Caddyfile                     — Caddy reverse proxy config
+
+SEED & MIGRATION:
+  seed.ts                       — Database seeding script
+  seed-fix.ts                   — Seed fix script
+  fix-missing-tables.sql        — SQL fix for missing columns
+  scripts/                      — Utility scripts
+
+DEPLOYMENT:
+  Dockerfile                    — Docker configuration
+  railway.json                  — Railway deployment config
+  deploy-php.sh                 — PHP version build script
+  php-version/                  — Complete PHP/MySQL version
+    api/                        — 88 PHP endpoint files
+    config/                     — config.php, helpers.php
+    database/schema.sql         — MySQL schema (31 tables)
+    .htaccess                   — Apache routing (80+ rules)
+    .env                        — Configuration
+    index.html                  — Static frontend
+    _next/                      — Static assets (JS, CSS, fonts)
+
+================================================================================
+                              END OF DOCUMENTATION
+================================================================================
+
+Generated: July 2026
+Application: Missanpro (formerly Shop Manager)
+Version: From GitHub repository (my-shop-manager-main)
+Database: PostgreSQL (production) / MySQL (PHP version)

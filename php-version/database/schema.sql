@@ -1,0 +1,536 @@
+-- ============================================================
+-- Shop Management System - MySQL Schema
+-- Converted from Prisma schema (PostgreSQL → MySQL)
+-- ============================================================
+
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- ─── SUBSCRIPTION PLANS ───
+CREATE TABLE IF NOT EXISTS `SubscriptionPlan` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `name` VARCHAR(255) NOT NULL,
+  `durationDays` INT NOT NULL,
+  `price` DOUBLE NOT NULL DEFAULT 0,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── SHOPS ───
+CREATE TABLE IF NOT EXISTS `Shop` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `name` VARCHAR(255) NOT NULL,
+  `country` VARCHAR(255) NOT NULL DEFAULT 'Kenya',
+  `city` VARCHAR(255) NOT NULL DEFAULT '',
+  `location` VARCHAR(255) NOT NULL DEFAULT '',
+  `subLocation` VARCHAR(255) NOT NULL DEFAULT '',
+  `category` VARCHAR(255) NOT NULL DEFAULT 'general',
+  `phone` VARCHAR(255) NOT NULL DEFAULT '',
+  `email` VARCHAR(255) NOT NULL DEFAULT '',
+  `currency` VARCHAR(50) NOT NULL DEFAULT 'KSh',
+  `receiptFooter` TEXT NOT NULL,
+  `receiptFormat` VARCHAR(10) NOT NULL DEFAULT '58mm',
+  `receiptHeader` TEXT NOT NULL,
+  `receiptMessage` TEXT NOT NULL,
+  `showPhoneOnReceipt` TINYINT(1) NOT NULL DEFAULT 1,
+  `showEmailOnReceipt` TINYINT(1) NOT NULL DEFAULT 0,
+  `logoUrl` TEXT NOT NULL,
+  `loginBannerImage` TEXT NOT NULL,
+  `subscriptionPlanId` VARCHAR(30) DEFAULT NULL,
+  `subscriptionStart` DATETIME DEFAULT NULL,
+  `subscriptionEnd` DATETIME DEFAULT NULL,
+  `subscriptionGraceEnd` DATETIME DEFAULT NULL,
+  `customPrice` DOUBLE NOT NULL DEFAULT 0,
+  `status` VARCHAR(50) NOT NULL DEFAULT 'active',
+  `lowStockThreshold` INT NOT NULL DEFAULT 5,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_shop_name` (`name`),
+  INDEX `idx_shop_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── SHOP USERS (Many-to-Many) ───
+CREATE TABLE IF NOT EXISTS `ShopUser` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `userId` VARCHAR(30) NOT NULL,
+  `shopId` VARCHAR(30) NOT NULL,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uk_user_shop` (`userId`, `shopId`),
+  INDEX `idx_shopuser_user` (`userId`),
+  INDEX `idx_shopuser_shop` (`shopId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── USERS ───
+CREATE TABLE IF NOT EXISTS `User` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `username` VARCHAR(50) NOT NULL,
+  `passwordHash` VARCHAR(255) NOT NULL,
+  `fullName` VARCHAR(255) NOT NULL DEFAULT '',
+  `email` VARCHAR(255) NOT NULL DEFAULT '',
+  `phone` VARCHAR(255) NOT NULL DEFAULT '',
+  `role` VARCHAR(50) NOT NULL,
+  `ownerType` VARCHAR(10) NOT NULL DEFAULT 'full',
+  `permissions` TEXT NOT NULL DEFAULT '{}',
+  `shopId` VARCHAR(30) DEFAULT NULL,
+  `suspended` TINYINT(1) NOT NULL DEFAULT 0,
+  `profilePhoto` TEXT NOT NULL DEFAULT '',
+  `lastLoginAt` DATETIME DEFAULT NULL,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uk_username` (`username`),
+  INDEX `idx_user_role` (`role`),
+  INDEX `idx_user_shopid` (`shopId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── STOCK ───
+CREATE TABLE IF NOT EXISTS `Stock` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `buyingPrice` DOUBLE NOT NULL DEFAULT 0,
+  `sellingPrice` DOUBLE NOT NULL DEFAULT 0,
+  `quantity` INT NOT NULL DEFAULT 0,
+  `threshold` INT NOT NULL DEFAULT 5,
+  `expiryDate` DATETIME DEFAULT NULL,
+  `expiryReminder` VARCHAR(50) NOT NULL DEFAULT '',
+  `expiryReminderDate` DATETIME DEFAULT NULL,
+  `dateAdded` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_stock_shopid` (`shopId`),
+  INDEX `idx_stock_shopid_name` (`shopId`, `name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── SALES ───
+CREATE TABLE IF NOT EXISTS `Sale` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `stockId` VARCHAR(30) DEFAULT NULL,
+  `itemName` VARCHAR(255) NOT NULL,
+  `quantity` INT NOT NULL DEFAULT 1,
+  `unitPrice` DOUBLE NOT NULL DEFAULT 0,
+  `totalPrice` DOUBLE NOT NULL DEFAULT 0,
+  `paymentMode` VARCHAR(50) NOT NULL DEFAULT 'cash',
+  `soldBy` VARCHAR(30) NOT NULL,
+  `soldByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `receiptNo` VARCHAR(100) NOT NULL DEFAULT '',
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_sale_shopid` (`shopId`),
+  INDEX `idx_sale_shopid_date` (`shopId`, `date`),
+  INDEX `idx_sale_receiptno` (`receiptNo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── SALE EDIT HISTORY ───
+CREATE TABLE IF NOT EXISTS `SaleEditHistory` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `saleId` VARCHAR(30) NOT NULL,
+  `editedBy` VARCHAR(30) NOT NULL,
+  `editedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `previousQty` INT DEFAULT NULL,
+  `previousTotalPrice` DOUBLE DEFAULT NULL,
+  `previousPaymentMode` VARCHAR(50) DEFAULT NULL,
+  `newQty` INT DEFAULT NULL,
+  `newTotalPrice` DOUBLE DEFAULT NULL,
+  `newPaymentMode` VARCHAR(50) DEFAULT NULL,
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_seh_saleid` (`saleId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── CREDIT SALES ───
+CREATE TABLE IF NOT EXISTS `CreditSale` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `creditorName` VARCHAR(255) NOT NULL,
+  `creditorPhone` VARCHAR(255) NOT NULL DEFAULT '',
+  `itemSource` VARCHAR(50) NOT NULL DEFAULT 'stock',
+  `stockId` VARCHAR(30) NOT NULL DEFAULT '',
+  `itemName` VARCHAR(255) NOT NULL,
+  `quantity` INT NOT NULL DEFAULT 1,
+  `total` DOUBLE NOT NULL DEFAULT 0,
+  `eachUnit` DOUBLE NOT NULL DEFAULT 0,
+  `extraCharges` TEXT NOT NULL DEFAULT '[]',
+  `deposit` DOUBLE NOT NULL DEFAULT 0,
+  `depositPaymentMode` VARCHAR(50) NOT NULL DEFAULT 'cash',
+  `deadline` DATETIME DEFAULT NULL,
+  `receiptNo` VARCHAR(100) NOT NULL DEFAULT '',
+  `status` VARCHAR(50) NOT NULL DEFAULT 'unpaid',
+  `balance` DOUBLE NOT NULL DEFAULT 0,
+  `recordedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `recordedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_creditsale_shopid` (`shopId`),
+  INDEX `idx_creditsale_shopid_status` (`shopId`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── CREDIT SALE EDIT HISTORY ───
+CREATE TABLE IF NOT EXISTS `CreditSaleEditHistory` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `creditSaleId` VARCHAR(30) NOT NULL,
+  `editedBy` VARCHAR(30) NOT NULL,
+  `editedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `previousValues` TEXT NOT NULL DEFAULT '{}',
+  `newValues` TEXT NOT NULL DEFAULT '{}',
+  `changes` TEXT NOT NULL DEFAULT '[]',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_cseh_creditsaleid` (`creditSaleId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── CASH CREDITS ───
+CREATE TABLE IF NOT EXISTS `CashCredit` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `creditorName` VARCHAR(255) NOT NULL,
+  `creditorPhone` VARCHAR(255) NOT NULL DEFAULT '',
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `cashDisbursements` TEXT NOT NULL DEFAULT '[]',
+  `authorizedBy` VARCHAR(255) NOT NULL DEFAULT '',
+  `authorizedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `reason` TEXT NOT NULL DEFAULT '',
+  `deadline` DATETIME DEFAULT NULL,
+  `deductFromSales` TINYINT(1) NOT NULL DEFAULT 0,
+  `receiptNo` VARCHAR(100) NOT NULL DEFAULT '',
+  `status` VARCHAR(50) NOT NULL DEFAULT 'unpaid',
+  `balance` DOUBLE NOT NULL DEFAULT 0,
+  `recordedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `recordedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_cashcredit_shopid` (`shopId`),
+  INDEX `idx_cashcredit_shopid_status` (`shopId`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── CASH CREDIT EDIT HISTORY ───
+CREATE TABLE IF NOT EXISTS `CashCreditEditHistory` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `cashCreditId` VARCHAR(30) NOT NULL,
+  `editedBy` VARCHAR(30) NOT NULL,
+  `editedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `previousValues` TEXT NOT NULL DEFAULT '{}',
+  `newValues` TEXT NOT NULL DEFAULT '{}',
+  `changes` TEXT NOT NULL DEFAULT '[]',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_cceh_cashcreditid` (`cashCreditId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── SUPPLIERS ───
+CREATE TABLE IF NOT EXISTS `Supplier` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `supplierName` VARCHAR(255) NOT NULL,
+  `itemSource` VARCHAR(50) NOT NULL DEFAULT 'stock',
+  `itemName` VARCHAR(255) NOT NULL,
+  `quantity` INT NOT NULL DEFAULT 1,
+  `costPerUnit` DOUBLE NOT NULL DEFAULT 0,
+  `totalCost` DOUBLE NOT NULL DEFAULT 0,
+  `amountPaid` DOUBLE NOT NULL DEFAULT 0,
+  `balance` DOUBLE NOT NULL DEFAULT 0,
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_supplier_shopid` (`shopId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── STOCK PURCHASES ───
+CREATE TABLE IF NOT EXISTS `StockPurchase` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `purchaseDate` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `deadline` DATETIME DEFAULT NULL,
+  `supplierName` VARCHAR(255) NOT NULL DEFAULT '',
+  `items` TEXT NOT NULL DEFAULT '[]',
+  `itemsTotalAmount` DOUBLE NOT NULL DEFAULT 0,
+  `itemsPayments` TEXT NOT NULL DEFAULT '[]',
+  `itemsAmountPaid` DOUBLE NOT NULL DEFAULT 0,
+  `itemsBalance` DOUBLE NOT NULL DEFAULT 0,
+  `itemsPaymentStatus` VARCHAR(50) NOT NULL DEFAULT 'unpaid',
+  `invoiceReceipt` TEXT NOT NULL DEFAULT '',
+  `shippingCostName` VARCHAR(255) NOT NULL DEFAULT '',
+  `shippingCostAmount` DOUBLE NOT NULL DEFAULT 0,
+  `shippingCostPaidFrom` VARCHAR(50) NOT NULL DEFAULT '',
+  `shippingCostAmountPaid` DOUBLE NOT NULL DEFAULT 0,
+  `shippingCostBalance` DOUBLE NOT NULL DEFAULT 0,
+  `shippingPaymentStatus` VARCHAR(50) NOT NULL DEFAULT 'unpaid',
+  `recordedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `recordedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_sp_shopid` (`shopId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── STOCK PURCHASE EDIT HISTORY ───
+CREATE TABLE IF NOT EXISTS `StockPurchaseEditHistory` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `stockPurchaseId` VARCHAR(30) NOT NULL,
+  `editedBy` VARCHAR(30) NOT NULL,
+  `editedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `previousValues` TEXT NOT NULL DEFAULT '{}',
+  `newValues` TEXT NOT NULL DEFAULT '{}',
+  `changes` TEXT NOT NULL DEFAULT '[]',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_speh_spid` (`stockPurchaseId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── STOCK PURCHASE PAYMENTS ───
+CREATE TABLE IF NOT EXISTS `StockPurchasePayment` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `stockPurchaseId` VARCHAR(30) NOT NULL,
+  `paymentType` VARCHAR(50) NOT NULL DEFAULT 'items',
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `paymentMode` VARCHAR(50) NOT NULL DEFAULT 'cash',
+  `recordedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `recordedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_spp_spid` (`stockPurchaseId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── CREDIT PAYMENTS ───
+CREATE TABLE IF NOT EXISTS `CreditPayment` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `creditSaleId` VARCHAR(30) NOT NULL,
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `paymentMode` VARCHAR(50) NOT NULL DEFAULT 'cash',
+  `recordedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `recordedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_cp_creditsaleid` (`creditSaleId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── CASH PAYMENTS ───
+CREATE TABLE IF NOT EXISTS `CashPayment` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `cashCreditId` VARCHAR(30) NOT NULL,
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `paymentMode` VARCHAR(50) NOT NULL DEFAULT 'cash',
+  `recordedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `recordedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_cashp_cashcreditid` (`cashCreditId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── SUPPLIER PAYMENTS ───
+CREATE TABLE IF NOT EXISTS `SupplierPayment` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `supplierId` VARCHAR(30) NOT NULL,
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `paymentMode` VARCHAR(50) NOT NULL DEFAULT 'cash',
+  `deductFromSales` TINYINT(1) NOT NULL DEFAULT 0,
+  `recordedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `recordedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_supp_supplierid` (`supplierId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── EXPENSES ───
+CREATE TABLE IF NOT EXISTS `Expense` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `expenseType` VARCHAR(50) NOT NULL DEFAULT 'daily',
+  `person` VARCHAR(255) NOT NULL DEFAULT '',
+  `authorizedBy` VARCHAR(255) NOT NULL DEFAULT '',
+  `reason` TEXT NOT NULL,
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `paidFrom` VARCHAR(50) NOT NULL DEFAULT 'cash',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `postedBy` VARCHAR(30) NOT NULL,
+  `postedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `saveAsUsual` TINYINT(1) NOT NULL DEFAULT 0,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_expense_shopid` (`shopId`),
+  INDEX `idx_expense_shopid_date` (`shopId`, `date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── USUAL EXPENSES ───
+CREATE TABLE IF NOT EXISTS `UsualExpense` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `expenseType` VARCHAR(50) NOT NULL DEFAULT 'daily',
+  `person` VARCHAR(255) NOT NULL DEFAULT '',
+  `authorizedBy` VARCHAR(255) NOT NULL DEFAULT '',
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_usualexpense_shopid` (`shopId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── STOCK HISTORY ───
+CREATE TABLE IF NOT EXISTS `StockHistory` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `stockId` VARCHAR(30) NOT NULL,
+  `action` VARCHAR(50) NOT NULL,
+  `quantity` INT NOT NULL DEFAULT 0,
+  `previousValues` TEXT NOT NULL DEFAULT '',
+  `details` TEXT NOT NULL DEFAULT '',
+  `editedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `editedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_sh_shopid` (`shopId`),
+  INDEX `idx_sh_stockid` (`stockId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── ACTIVITY LOG ───
+CREATE TABLE IF NOT EXISTS `ActivityLog` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) DEFAULT NULL,
+  `userId` VARCHAR(30) DEFAULT NULL,
+  `action` VARCHAR(255) NOT NULL,
+  `details` TEXT NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_al_shopid` (`shopId`),
+  INDEX `idx_al_userid` (`userId`),
+  INDEX `idx_al_date` (`date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── BACKUPS ───
+CREATE TABLE IF NOT EXISTS `Backup` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `filename` VARCHAR(255) NOT NULL,
+  `fileSize` VARCHAR(100) NOT NULL DEFAULT '',
+  `type` VARCHAR(50) NOT NULL DEFAULT 'manual',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `createdBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `createdByName` VARCHAR(255) NOT NULL DEFAULT '',
+  INDEX `idx_backup_shopid_date` (`shopId`, `date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── BACKUP ACTIVITY ───
+CREATE TABLE IF NOT EXISTS `BackupActivity` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `backupId` VARCHAR(30) NOT NULL,
+  `action` VARCHAR(50) NOT NULL,
+  `performedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `performedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_ba_backupid` (`backupId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── SHOP MODULES ───
+CREATE TABLE IF NOT EXISTS `ShopModule` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `moduleName` VARCHAR(100) NOT NULL,
+  `enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  INDEX `idx_sm_shopid` (`shopId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── PAYMENT SUMMARY CORRECTION ───
+CREATE TABLE IF NOT EXISTS `PaymentSummaryCorrection` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `dateFrom` DATETIME NOT NULL,
+  `dateTo` DATETIME NOT NULL,
+  `cashTotal` DOUBLE NOT NULL DEFAULT 0,
+  `mpesaTotal` DOUBLE NOT NULL DEFAULT 0,
+  `bankTotal` DOUBLE NOT NULL DEFAULT 0,
+  `correctedBy` VARCHAR(30) NOT NULL,
+  `correctedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_psc_shopid_dates` (`shopId`, `dateFrom`, `dateTo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── DELETED ITEMS (Recovery Bin) ───
+CREATE TABLE IF NOT EXISTS `DeletedItem` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `recordType` VARCHAR(50) NOT NULL,
+  `recordId` VARCHAR(30) NOT NULL,
+  `recordData` LONGTEXT NOT NULL,
+  `deletedBy` VARCHAR(30) NOT NULL,
+  `deletedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `deletedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `permanentlyDeleted` TINYINT(1) NOT NULL DEFAULT 0,
+  `permanentlyDeletedAt` DATETIME DEFAULT NULL,
+  `permanentlyDeletedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `permanentlyDeletedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  INDEX `idx_di_shopid` (`shopId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── ACCOUNT BALANCES ───
+CREATE TABLE IF NOT EXISTS `AccountBalance` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL UNIQUE,
+  `cashBalance` DOUBLE NOT NULL DEFAULT 0,
+  `mpesaBalance` DOUBLE NOT NULL DEFAULT 0,
+  `bankBalance` DOUBLE NOT NULL DEFAULT 0,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── ACCOUNT TRANSACTIONS ───
+CREATE TABLE IF NOT EXISTS `AccountTransaction` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL,
+  `accountBalanceId` VARCHAR(30) NOT NULL,
+  `type` VARCHAR(100) NOT NULL,
+  `fromAccount` VARCHAR(50) NOT NULL DEFAULT '',
+  `toAccount` VARCHAR(50) NOT NULL DEFAULT '',
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `description` TEXT NOT NULL DEFAULT '',
+  `referenceId` VARCHAR(30) NOT NULL DEFAULT '',
+  `recordedBy` VARCHAR(30) NOT NULL DEFAULT '',
+  `recordedByName` VARCHAR(255) NOT NULL DEFAULT '',
+  `date` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_at_shopid` (`shopId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── SHOP CATEGORIES ───
+CREATE TABLE IF NOT EXISTS `ShopCategory` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `name` VARCHAR(255) NOT NULL UNIQUE,
+  `icon` VARCHAR(10) NOT NULL DEFAULT '',
+  `sortOrder` INT NOT NULL DEFAULT 0,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── LOCATIONS ───
+CREATE TABLE IF NOT EXISTS `Location` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `country` VARCHAR(255) NOT NULL DEFAULT 'Kenya',
+  `city` VARCHAR(255) NOT NULL,
+  `sortOrder` INT NOT NULL DEFAULT 0,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uk_country_city` (`country`, `city`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── TOKEN REVOCATION ───
+CREATE TABLE IF NOT EXISTS `TokenRevocation` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `userId` VARCHAR(30) NOT NULL,
+  `tokenIat` INT NOT NULL,
+  `reason` VARCHAR(50) NOT NULL DEFAULT 'logout',
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_tr_userid_iat` (`userId`, `tokenIat`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── RECEIPT COUNTERS ───
+CREATE TABLE IF NOT EXISTS `ReceiptCounter` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `shopId` VARCHAR(30) NOT NULL UNIQUE,
+  `prefix` VARCHAR(20) NOT NULL DEFAULT '',
+  `counter` INT NOT NULL DEFAULT 0,
+  `lastReset` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ─── LOGIN ATTEMPTS ───
+CREATE TABLE IF NOT EXISTS `LoginAttempt` (
+  `id` VARCHAR(30) NOT NULL PRIMARY KEY,
+  `username` VARCHAR(50) NOT NULL,
+  `shopId` VARCHAR(30) NOT NULL DEFAULT '',
+  `ipAddress` VARCHAR(45) NOT NULL DEFAULT '',
+  `success` TINYINT(1) NOT NULL DEFAULT 0,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_la_username_created` (`username`, `createdAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+SET FOREIGN_KEY_CHECKS = 1;

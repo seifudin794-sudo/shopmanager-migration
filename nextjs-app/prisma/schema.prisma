@@ -1,0 +1,649 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── SUBSCRIPTION PLANS ───
+model SubscriptionPlan {
+  id           String   @id @default(cuid())
+  name         String   // "One Month", "Three Months", etc.
+  durationDays Int      // 30, 90, 120, 180, 365
+  price        Float    // KSh amount
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  shops Shop[]
+}
+
+// ─── SHOPS ───
+model Shop {
+  id                  String   @id @default(cuid())
+  name                String
+  country             String   @default("Kenya")
+  city                String   @default("")
+  location            String   @default("")
+  subLocation         String   @default("")
+  category            String   @default("general") // pharmacy, clothes, cosmetics, food_shop, electronics, hardware, supermarket, general, other
+  phone               String   @default("")
+  email               String   @default("")
+  currency            String   @default("KSh")
+  receiptFooter       String   @default("")
+  receiptFormat       String   @default("58mm") // 58mm or 80mm
+  receiptHeader       String   @default("") // custom receipt header
+  receiptMessage      String   @default("") // thank-you message on receipt
+  showPhoneOnReceipt Boolean  @default(true) // show phone number on receipt
+  showEmailOnReceipt Boolean  @default(false) // show email on receipt
+  logoUrl             String   @default("")
+  loginBannerImage    String   @default("") // custom image for login page left panel
+  subscriptionPlanId  String?
+  subscriptionStart   DateTime?
+  subscriptionEnd     DateTime?
+  subscriptionGraceEnd DateTime?
+  customPrice        Float    @default(0) // custom price charged by owner to this client
+  status              String   @default("active") // active, expiring, grace, suspended
+  lowStockThreshold   Int      @default(5)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  plan       SubscriptionPlan? @relation(fields: [subscriptionPlanId], references: [id])
+  users      User[]
+  stock      Stock[]
+  sales      Sale[]
+  creditSales    CreditSale[]
+  cashCredits    CashCredit[]
+  suppliers      Supplier[]
+  expenses       Expense[]
+  usualExpenses  UsualExpense[]
+  creditPayments CreditPayment[]
+  cashPayments   CashPayment[]
+  supplierPayments SupplierPayment[]
+  stockHistory      StockHistory[]
+  activityLog       ActivityLog[]
+  backups           Backup[]
+  backupActivities  BackupActivity[]
+  shopModules       ShopModule[]
+  accountBalance    AccountBalance?
+  accountTransactions AccountTransaction[]
+  stockPurchases       StockPurchase[]
+  stockPurchasePayments StockPurchasePayment[]
+  stockPurchaseEditHistory StockPurchaseEditHistory[]
+  paymentCorrections   PaymentSummaryCorrection[]
+  deletedItems         DeletedItem[]
+  receiptCounters      ReceiptCounter[]
+  shopUsers            ShopUser[] @relation("ShopUsers")
+}
+
+// ─── SHOP USERS (Many-to-Many: User ↔ Shop for multi-shop ownership) ───
+model ShopUser {
+  id        String   @id @default(cuid())
+  userId    String
+  shopId    String
+  createdAt DateTime @default(now())
+
+  user User @relation("ShopUsers", fields: [userId], references: [id])
+  shop Shop @relation("ShopUsers", fields: [shopId], references: [id])
+
+  @@unique([userId, shopId])
+  @@index([userId])
+  @@index([shopId])
+}
+
+// ─── USERS ───
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  fullName     String   @default("")
+  email        String   @default("")
+  phone        String   @default("")
+  role         String   // owner, superadmin, admin, subadmin
+  ownerType    String   @default("full") // "full" or "sub" — only applies when role = "owner". full = access everything, sub = limited to own shops only
+  permissions  String   @default("{}") // JSON string of permissions
+  shopId       String?  // Primary shop (for single-shop users, or first shop for multi-shop)
+  suspended    Boolean  @default(false)
+  profilePhoto String   @default("")
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  shop        Shop?    @relation(fields: [shopId], references: [id])
+  activityLog ActivityLog[]
+  shopUsers   ShopUser[] @relation("ShopUsers")
+}
+
+// ─── STOCK ───
+model Stock {
+  id                  String    @id @default(cuid())
+  shopId              String
+  name                String
+  buyingPrice         Float     @default(0)
+  sellingPrice        Float     @default(0)
+  quantity            Int       @default(0)
+  threshold           Int       @default(5)
+  expiryDate          DateTime?
+  expiryReminder      String    @default("") // "1_week", "2_weeks", "3_weeks", "1_month", "3_months", "custom"
+  expiryReminderDate  DateTime?
+  dateAdded           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  shop          Shop          @relation(fields: [shopId], references: [id])
+  sales         Sale[]
+  stockHistory  StockHistory[]
+
+  @@index([shopId])
+  @@index([shopId, name])
+}
+
+// ─── SALES ───
+model Sale {
+  id          String   @id @default(cuid())
+  shopId      String
+  stockId     String?
+  itemName    String
+  quantity    Int      @default(1)
+  unitPrice   Float    @default(0)
+  totalPrice  Float    @default(0)
+  paymentMode String   @default("cash") // cash, mpesa, bank
+  soldBy      String   // user id
+  soldByName  String   @default("")
+  date        DateTime @default(now())
+  receiptNo   String   @default("")
+  updatedAt   DateTime @updatedAt
+
+  shop         Shop              @relation(fields: [shopId], references: [id])
+  stock        Stock?             @relation(fields: [stockId], references: [id])
+  editHistory  SaleEditHistory[]
+
+  @@index([shopId])
+  @@index([shopId, date])
+  @@index([receiptNo])
+}
+
+// ─── SALE EDIT HISTORY ───
+model SaleEditHistory {
+  id                   String   @id @default(cuid())
+  saleId               String
+  editedBy             String
+  editedByName         String   @default("")
+  previousQty          Int?
+  previousTotalPrice   Float?
+  previousPaymentMode  String?
+  newQty               Int?
+  newTotalPrice        Float?
+  newPaymentMode       String?
+  date                 DateTime @default(now())
+
+  sale Sale @relation(fields: [saleId], references: [id])
+}
+
+// ─── CREDIT SALES (Item Credit) ───
+model CreditSale {
+  id              String    @id @default(cuid())
+  shopId          String
+  creditorName    String
+  creditorPhone   String    @default("")
+  itemSource      String    @default("stock") // stock, custom, extra_charge
+  stockId         String    @default("")
+  itemName        String
+  quantity        Int       @default(1)
+  total           Float     @default(0)
+  eachUnit        Float     @default(0)
+  extraCharges    String    @default("[]") // JSON array of {description, amount, chargeType, deductFrom}
+  deposit         Float     @default(0) // upfront payment made at time of credit
+  depositPaymentMode String  @default("cash") // cash, mpesa, bank — how deposit was paid
+  deadline        DateTime?
+  receiptNo       String    @default("")
+  status          String    @default("unpaid") // unpaid, partial, paid
+  balance         Float     @default(0)
+  recordedBy      String    @default("")
+  recordedByName  String    @default("")
+  date            DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  shop        Shop                    @relation(fields: [shopId], references: [id])
+  payments    CreditPayment[]
+  editHistory CreditSaleEditHistory[]
+
+  @@index([shopId])
+  @@index([shopId, status])
+}
+
+// ─── CREDIT SALE EDIT HISTORY ───
+model CreditSaleEditHistory {
+  id              String   @id @default(cuid())
+  creditSaleId    String
+  editedBy        String
+  editedByName    String   @default("")
+  previousValues  String   @default("{}") // JSON of previous field values
+  newValues       String   @default("{}") // JSON of new field values
+  changes         String   @default("[]") // JSON array of changed field names
+  date            DateTime @default(now())
+
+  creditSale CreditSale @relation(fields: [creditSaleId], references: [id])
+}
+
+// ─── CASH CREDITS ───
+model CashCredit {
+  id                String   @id @default(cuid())
+  shopId            String
+  creditorName      String
+  creditorPhone     String   @default("")
+  amount            Float    @default(0)
+  cashDisbursements String   @default("[]") // JSON array of {amount, paidFrom}
+  authorizedBy      String   @default("")
+  authorizedByName  String   @default("")
+  reason            String   @default("") // e.g. "Advance", "Loan", "Emergency"
+  deadline          DateTime?
+  deductFromSales   Boolean  @default(false)
+  receiptNo         String   @default("")
+  status            String   @default("unpaid") // unpaid, partial, paid
+  balance           Float    @default(0)
+  recordedBy        String   @default("")
+  recordedByName    String   @default("")
+  date              DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  shop        Shop                    @relation(fields: [shopId], references: [id])
+  payments    CashPayment[]
+  editHistory CashCreditEditHistory[]
+
+  @@index([shopId])
+  @@index([shopId, status])
+}
+
+// ─── CASH CREDIT EDIT HISTORY ───
+model CashCreditEditHistory {
+  id              String   @id @default(cuid())
+  cashCreditId    String
+  editedBy        String
+  editedByName    String   @default("")
+  previousValues  String   @default("{}") // JSON of previous field values
+  newValues       String   @default("{}") // JSON of new field values
+  changes         String   @default("[]") // JSON array of changed field names
+  date            DateTime @default(now())
+
+  cashCredit CashCredit @relation(fields: [cashCreditId], references: [id])
+}
+
+// ─── SUPPLIERS (Credit & Supplier Directory) ───
+model Supplier {
+  id              String   @id @default(cuid())
+  shopId          String
+  supplierName    String
+  itemSource      String   @default("stock") // stock, custom
+  itemName        String
+  quantity        Int      @default(1)
+  costPerUnit     Float    @default(0)
+  totalCost       Float    @default(0)
+  amountPaid      Float    @default(0)
+  balance         Float    @default(0)
+  date            DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  shop     Shop              @relation(fields: [shopId], references: [id])
+  payments SupplierPayment[]
+
+  @@index([shopId])
+}
+
+// ─── STOCK PURCHASES ───
+model StockPurchase {
+  id                    String   @id @default(cuid())
+  shopId                String
+  purchaseDate          DateTime @default(now())
+  deadline              DateTime?
+
+  // Items section
+  supplierName          String   @default("")
+  items                 String   @default("[]") // JSON array of {name, qty, totalPrice}
+  itemsTotalAmount      Float    @default(0)
+  itemsPayments         String   @default("[]") // JSON array of {paidFrom, amount}
+  itemsAmountPaid       Float    @default(0)
+  itemsBalance          Float    @default(0)
+  itemsPaymentStatus    String   @default("unpaid") // unpaid, partial, paid
+
+  // Invoice/Receipt
+  invoiceReceipt        String   @default("") // file path for uploaded img/pdf
+
+  // Shipping & Other Costs section
+  shippingCostName      String   @default("") // can be different from supplierName
+  shippingCostAmount    Float    @default(0)
+  shippingCostPaidFrom  String   @default("") // single account
+  shippingCostAmountPaid Float   @default(0)
+  shippingCostBalance   Float    @default(0)
+  shippingPaymentStatus String   @default("unpaid") // unpaid, partial, paid
+
+  // Meta
+  recordedBy            String   @default("")
+  recordedByName        String   @default("")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  shop        Shop                      @relation(fields: [shopId], references: [id])
+  editHistory StockPurchaseEditHistory[]
+  payments    StockPurchasePayment[]
+}
+
+// ─── STOCK PURCHASE EDIT HISTORY ───
+model StockPurchaseEditHistory {
+  id              String   @id @default(cuid())
+  shopId          String
+  stockPurchaseId String
+  editedBy        String
+  editedByName    String   @default("")
+  previousValues  String   @default("{}") // JSON of previous field values
+  newValues       String   @default("{}") // JSON of new field values
+  changes         String   @default("[]") // JSON array of changed field names
+  date            DateTime @default(now())
+
+  stockPurchase StockPurchase @relation(fields: [stockPurchaseId], references: [id])
+  shop          Shop          @relation(fields: [shopId], references: [id])
+}
+
+// ─── STOCK PURCHASE PAYMENTS ───
+model StockPurchasePayment {
+  id              String   @id @default(cuid())
+  shopId          String
+  stockPurchaseId String
+  paymentType     String   @default("items") // "items" or "shipping"
+  amount          Float    @default(0)
+  paymentMode     String   @default("cash") // cash, mpesa, bank
+  recordedBy      String   @default("")
+  recordedByName  String   @default("")
+  date            DateTime @default(now())
+
+  shop           Shop           @relation(fields: [shopId], references: [id])
+  stockPurchase  StockPurchase  @relation(fields: [stockPurchaseId], references: [id])
+}
+
+// ─── CREDIT PAYMENTS ───
+model CreditPayment {
+  id           String   @id @default(cuid())
+  shopId       String
+  creditSaleId String
+  amount       Float    @default(0)
+  paymentMode  String   @default("cash") // cash, mpesa, bank
+  recordedBy   String   @default("") // user id
+  recordedByName String @default("")
+  date         DateTime @default(now())
+
+  shop       Shop       @relation(fields: [shopId], references: [id])
+  creditSale CreditSale @relation(fields: [creditSaleId], references: [id])
+}
+
+// ─── CASH PAYMENTS ───
+model CashPayment {
+  id            String   @id @default(cuid())
+  shopId        String
+  cashCreditId  String
+  amount        Float    @default(0)
+  paymentMode   String   @default("cash") // cash, mpesa, bank
+  recordedBy    String   @default("") // user id
+  recordedByName String @default("")
+  date          DateTime @default(now())
+
+  shop        Shop        @relation(fields: [shopId], references: [id])
+  cashCredit  CashCredit  @relation(fields: [cashCreditId], references: [id])
+}
+
+// ─── SUPPLIER PAYMENTS ───
+model SupplierPayment {
+  id              String   @id @default(cuid())
+  shopId          String
+  supplierId      String
+  amount          Float    @default(0)
+  paymentMode     String   @default("cash") // cash, mpesa, bank
+  deductFromSales Boolean  @default(false)
+  recordedBy      String   @default("") // user id
+  recordedByName  String   @default("")
+  date            DateTime @default(now())
+
+  shop     Shop     @relation(fields: [shopId], references: [id])
+  supplier Supplier @relation(fields: [supplierId], references: [id])
+}
+
+// ─── EXPENSES ───
+model Expense {
+  id           String   @id @default(cuid())
+  shopId       String
+  expenseType  String   @default("daily") // daily, monthly, yearly, one_time
+  person       String   @default("")
+  authorizedBy String   @default("")
+  reason       String
+  amount       Float    @default(0)
+  paidFrom     String   @default("cash") // cash, mpesa, bank
+  date         DateTime @default(now())
+  postedBy     String   // user id
+  postedByName String   @default("")
+  saveAsUsual  Boolean  @default(false)
+  updatedAt    DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id])
+
+  @@index([shopId])
+  @@index([shopId, date])
+}
+
+// ─── USUAL EXPENSES ───
+model UsualExpense {
+  id           String   @id @default(cuid())
+  shopId       String
+  name         String
+  expenseType  String   @default("daily")
+  person       String   @default("")
+  authorizedBy String   @default("")
+  amount       Float    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id])
+
+  @@index([shopId])
+}
+
+// ─── STOCK HISTORY ───
+model StockHistory {
+  id             String   @id @default(cuid())
+  shopId         String
+  stockId        String
+  action         String   // "addition", "edit", "sale", "return"
+  quantity       Int      @default(0)
+  previousValues String   @default("") // JSON of previous field values for before/after tracking
+  details        String   @default("")
+  editedBy       String   @default("")
+  editedByName   String   @default("")
+  date           DateTime @default(now())
+
+  shop  Shop  @relation(fields: [shopId], references: [id])
+  stock Stock @relation(fields: [stockId], references: [id])
+
+  @@index([shopId])
+  @@index([stockId])
+}
+
+// ─── ACTIVITY LOG ───
+model ActivityLog {
+  id        String   @id @default(cuid())
+  shopId    String?
+  userId    String?
+  action    String
+  details   String   @default("")
+  date      DateTime @default(now())
+
+  shop Shop?  @relation(fields: [shopId], references: [id])
+  user User?  @relation(fields: [userId], references: [id])
+
+  @@index([shopId])
+  @@index([userId])
+  @@index([date])
+}
+
+// ─── BACKUPS ───
+model Backup {
+  id             String   @id @default(cuid())
+  shopId         String
+  filename       String
+  fileSize       String   @default("")
+  type           String   @default("manual") // "manual" or "auto" (auto = daily cron at 00:00)
+  date           DateTime @default(now())
+  createdBy      String   @default("")
+  createdByName  String   @default("")
+
+  shop      Shop              @relation(fields: [shopId], references: [id])
+  activities BackupActivity[]
+
+  @@index([shopId, date])
+}
+
+// ─── BACKUP ACTIVITY (tracks downloads, restores — who did what and when) ───
+model BackupActivity {
+  id             String   @id @default(cuid())
+  shopId         String
+  backupId       String   // reference to the Backup record
+  action         String   // "download", "restore"
+  performedBy    String   @default("") // user id
+  performedByName String @default("") // user full name
+  date           DateTime @default(now())
+
+  backup Backup @relation(fields: [backupId], references: [id])
+  shop   Shop   @relation(fields: [shopId], references: [id])
+}
+
+// ─── SHOP MODULES ───
+model ShopModule {
+  id         String  @id @default(cuid())
+  shopId     String
+  moduleName String  // sales, stock, item_credit, cash_credit, suppliers, expenses, reports, admin, shop_settings
+  enabled    Boolean @default(true)
+
+  shop Shop @relation(fields: [shopId], references: [id])
+}
+
+// ─── PAYMENT SUMMARY CORRECTION (manual end-of-day correction) ───
+model PaymentSummaryCorrection {
+  id              String   @id @default(cuid())
+  shopId          String
+  dateFrom        DateTime
+  dateTo          DateTime
+  cashTotal       Float    @default(0)
+  mpesaTotal      Float    @default(0)
+  bankTotal       Float    @default(0)
+  correctedBy     String   // user id
+  correctedByName String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id])
+}
+
+// ─── DELETED ITEMS (Recovery Bin — auto-purged after 7 days) ───
+model DeletedItem {
+  id                    String   @id @default(cuid())
+  shopId                String
+  recordType            String   // sale, stock, expense, stock_purchase, credit_sale, cash_credit
+  recordId              String   // original record ID
+  recordData            String   // JSON snapshot of the full record + child records
+  deletedBy             String   // user id who deleted
+  deletedByName         String   @default("")
+  deletedAt             DateTime @default(now())
+  permanentlyDeleted    Boolean  @default(false)
+  permanentlyDeletedAt  DateTime?
+  permanentlyDeletedBy  String   @default("")
+  permanentlyDeletedByName String @default("")
+
+  shop Shop @relation(fields: [shopId], references: [id])
+}
+
+// ─── ACCOUNT BALANCES ───
+model AccountBalance {
+  id          String   @id @default(cuid())
+  shopId      String   @unique
+  cashBalance Float    @default(0)
+  mpesaBalance Float   @default(0)
+  bankBalance Float    @default(0)
+  updatedAt   DateTime @updatedAt
+
+  shop           Shop                @relation(fields: [shopId], references: [id])
+  transactions   AccountTransaction[]
+}
+
+// ─── ACCOUNT TRANSACTIONS (transfer, deduction, addition history) ───
+model AccountTransaction {
+  id          String   @id @default(cuid())
+  shopId      String
+  accountBalanceId String
+  type        String   // sale_income, expense_payment, stock_purchase, credit_payment, supplier_payment, transfer, manual_adjustment
+  fromAccount String   @default("") // cash, mpesa, bank (source)
+  toAccount   String   @default("") // cash, mpesa, bank (destination)
+  amount      Float    @default(0)
+  description String   @default("")
+  referenceId String   @default("") // optional link to sale/expense/etc id
+  recordedBy  String   @default("") // user id
+  recordedByName String @default("")
+  date        DateTime @default(now())
+
+  shop           Shop           @relation(fields: [shopId], references: [id])
+  accountBalance AccountBalance @relation(fields: [accountBalanceId], references: [id])
+}
+
+// ─── SHOP CATEGORIES (Dynamic, owner-managed) ───
+model ShopCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique  // e.g. "Pharmacy", "Hardware"
+  icon      String   @default("📦") // emoji icon
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ─── LOCATIONS (Country + City pairs, owner-managed) ───
+model Location {
+  id        String   @id @default(cuid())
+  country   String   @default("Kenya")
+  city      String   // e.g. "Nairobi", "Mombasa"
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([country, city])
+}
+
+// ─── TOKEN REVOCATION (logout + password change invalidation) ───
+model TokenRevocation {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenIat  Int      // The JWT iat (issued-at) timestamp of the revoked token
+  reason    String   @default("logout") // "logout" | "password_change" | "security"
+  createdAt DateTime @default(now())
+
+  @@index([userId, tokenIat])
+}
+
+// ─── RECEIPT COUNTERS (per-shop, prefix-based sequential numbering) ───
+model ReceiptCounter {
+  id          String   @id @default(cuid())
+  shopId      String   @unique
+  prefix      String   @default("")  // e.g. "RST" → receipts: RST-001, RST-002
+  counter     Int      @default(0)
+  lastReset   DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id])
+}
+
+// ─── LOGIN ATTEMPTS (DB-backed rate limiting) ───
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  username  String
+  shopId    String   @default("")
+  ipAddress String   @default("")
+  success   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([username, createdAt])
+}

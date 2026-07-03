@@ -1,0 +1,16 @@
+node_modules/
+.next/
+.env
+*.log
+server.pid
+auth.json
+auth-state.json
+browser-state.json
+*.bin
+tool-results/
+mini-services/
+backups/
+db/*.db
+db/*.db-journal
+upload/
+.php-version/
